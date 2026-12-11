@@ -73,6 +73,22 @@ maps back onto the real sheet to ~1e-13 mm.
 
 1. Flash `reference/sensor_probe_firmware.ino` to an ESP32 with the optical eye
    on GPIO35 and the pen/home/paper switches wired (see the sketch header).
+   - **`MAIN-CUT-G2 V1.0` (`CMB01` / `FV:10`) illuminator & polarity note:** On
+     production `MAIN-CUT-G2 V1.0` boards, **`GPIO22`** (reclaimed from `CRAFTER_1`
+     `TMC_UART_TX`) controls the blue illuminator LED — drive `GPIO22` `HIGH` before
+     sampling `GPIO35` (note `sensor_probe_firmware.ino` does not set `GPIO22`, and
+     with `GPIO22` `LOW` the sensor reads `0` dark / ambient only). Live illuminated
+     readings on `CMB01` (`XUN1` + `SV`) show **inverted reflectance polarity**
+     (bright white = **low** ADC):
+     - Dark / `GPIO22 LOW`: `0` (ambient room light `~846–992`)
+     - White paper (`GPIO22 HIGH`): **`304–310`**
+     - Bare cutting mat (`GPIO22 HIGH`): **`2541–2554`**
+     - Black surface (`GPIO22 HIGH`): **`4095`** (12-bit full-scale rail)
+     This matches `FV:10`'s `SEEKMARK` scanner (`0x400d4934`), which detects peaks
+     (`> 400` and `> 800` counts above the surrounding minimum). Note also that
+     `optical_align.py` models translation + rotation + independent X/Y scale
+     (orthogonal axes, no shear term), so physically skewed sheets need realignment or
+     a full 6-DOF affine transform.
 2. `pip install pyserial && python reference/read_sensors.py COM5`
 3. Slide a printed registration mark under the eye — you'll see the class flip
    `paper → MARKER` at each edge. Re-tune the `TOLERANCE` bins to your paper/ink.
