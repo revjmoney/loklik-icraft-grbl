@@ -52,6 +52,15 @@ Pick one and it fills depth / passes / feed; explicit flags still override.
 Only `chrome` is dialed in; tune the others on a scrap depth‑grid (see
 **[TUNING.md](TUNING.md)**) and update the preset.
 
+> **Important Z-scaling note for true-mm configs (`MAIN-CUT-G2 V1.0` @ `1607.450 steps/mm`):**
+> The presets above (`--z-up 0.400`, `chrome --z-down -0.080`) were field-dialed on a
+> `16`-microstep TB6600 build using `Z = 90 steps/mm` from `SJMachine.h`, where `0.400″`
+> moves only **`~1.14 mm`** physically and `-0.080″` plunges **`~0.23 mm`**. On a
+> ruler-calibrated true-mm Z config (`1607.450 steps/mm` @ `32` microsteps), the raw
+> defaults command **`+10.16 mm`** up (top-stop crash risk) and **`-2.03 mm`** down (deep
+> mat cut). Override `--z-up` to **`0.050–0.060"`** (`1.3–1.5 mm`) and start `--z-down`
+> around **`-0.008"` to `-0.012"`** (`-0.20` to `-0.30 mm`) on scrap.
+
 ## Modes (`--mode`)
 
 | Mode | What it does | Use for |

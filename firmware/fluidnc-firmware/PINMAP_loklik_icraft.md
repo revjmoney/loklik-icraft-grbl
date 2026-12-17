@@ -72,8 +72,10 @@ reproduce this from yaml.** Options for the conversion:
 ### 2. The blue light is an optical registration sensor, not IR / not a mat detector
 `PIN_SEEK_BOX` (GPIO35), read with **`analogRead()`** — it measures reflected
 light, not on/off. The blue LED illuminates the paper; a photodiode reads
-reflectance. Black printed reg-marks absorb (low value), white paper reflects
-(high value).
+reflectance. *(Polarity note: on production `MAIN-CUT-G2 V1.0`, **`GPIO22`** must be
+driven `HIGH` to power the blue LED, and the photodiode output is **inverted** — bright
+white paper reads **low** (`~304–310`), bare cutting mat reads mid (`~2541–2554`), and
+black reads **high** (`4095`, 12-bit ceiling), matching `FV:10`'s peak-maximum scanner.)*
 
 The logic is `COpticalAlign` (`COpticalAlign.cpp`). It scans X/Y for the four
 corner registration marks (P1 LT, P2 RT, P3 RB, P4 LB), computes line
@@ -107,8 +109,27 @@ present/absent. Don't confuse it with the optical eye (GPIO35).
 
 ### First-boot risk pins (watch these on the FluidNC conversion)
 - **GPIO15** — power latch; board self-powers-off if not held HIGH.
-- **GPIO21/22** — TMC2209 UART ping at startup.
+- **GPIO21/22** — TMC2209 UART ping at startup (on `CRAFTER_1` only; see `MAIN-CUT-G2 V1.0` deltas below).
 - Strapping pins in use: 15, 2, 12 — avoid unexpected boot-time states.
+
+---
+
+## Production `MAIN-CUT-G2 V1.0` (`CMB01` / `LOKLIK_CRAFTER_2`, `v01–v10`) Deltas
+
+Live bench testing and binary inspection of a production `CMB01` (`MAIN-CUT-G2 V1.0`, `FV:10`) plus all eight FlashTool images (`v01`–`v08`) show several hardware and firmware differences from the 2023 `LOKLIK_CRAFTER_1` `SJMachine.h` source above:
+
+| Item | 2023 `LOKLIK_CRAFTER_1` (`SJMachine.h`) | Production `MAIN-CUT-G2 V1.0` (`v01–v10`, live verified) |
+|---|---|---|
+| **Stepper drivers & UART1** | TMC2209 UART on `RX=21 / TX=22`, `16` µsteps, `R=0.10 Ω` | Stock `FV:10` compiles `UART1` on `RX=16 / TX=17` (`32` µsteps), **but** reference `board.jpg` has unpopulated (`DNP`) `UART1` pads, identical `MS1/MS2` straps, `R200` (`0.200 Ω`) sense resistors, fixed `VREF` dividers, and HTSSOP-28 leads under heatsinks (authentic TMC2209 is QFN-28 only). Owned 24 V boot logs `driver test failed` on all 3 axes yet steps cleanly -> use **`standard_stepper:`** in FluidNC. |
+| **`GPIO21` / `GPIO22`** | `TMC_UART_RX` / `TMC_UART_TX` | Reclaimed: **`GPIO21`** = 5th status LED; **`GPIO22`** = optical mark blue illuminator LED (`XUN1` sets `HIGH`; stock init sets `LOW`). With `GPIO22` `HIGH`, `GPIO35` (`LV`) reads **inverted reflectance**: white paper `304–310`, bare mat `2541–2554`, black `4095` (12-bit ceiling); `FV:10` `SEEKMARK` (`0x400d4934`) searches for peak maxima (`>400` and `>800` counts above trough), and `TESTOA` (`0x400d9ef4`) steps `0.05 mm` while aborting if `GPIO36 <= 2999`. Do **not** route FluidNC `uart1` to `21/22`. |
+| **Compiled steps/mm (`v01–v10`)** | `160 / 188.4 / 90` (`16` µsteps) | `X=318.572`, `Y=320.913` (`v01–v08`) / `322.779` (`v10`), `Z=160.745` (`32` µsteps). Live ruler tests confirm `X=318.570` and `Y=320.910` are `1:1` mm, while stock `Z=160.745` is **10:1 virtual units (`0.10 mm/unit`)** -> true physical Z is **`1607.450 steps/mm`** (`-10 @ 800 -> 5 mm`, `-20 @ 800 -> 10 mm`; `4.0 mm/rev` nominal @ `32` µsteps). |
+| **`GPIO25` (X limit)** | Active-LOW (`LIMIT_TOUCH = 0`) | **Active-HIGH** with `INPUT_PULLUP` (`gpio.25:pu`). Verified live under FluidNC (`clear -> Pn:X -> +3 mm clear`, `$HX` parks `X=3.001`). |
+| **`GPIO39` (Z limit)** | Active-HIGH dual-pen centering (`GPIO39` + `GPIO34`) | **Active-LOW lower-zone optical flag** (`gpio.39:low`, single clamp only; `GPIO34` centering compiled out). Triggered (`Pn:Z`) across the entire cutting zone and clear above it. `$HZ` verified with `pulloff_mm: 0.300` (exact stock `$27=3.0 × 0.10 mm` -> `Z=0.000`). **Keep Z `hard_limits: false` and `soft_limits: false` permanently** (cutting happens inside `Pn:Z`, and FluidNC maps `Axis Z (0.000, 24.000)` above the flag). |
+| **`GPIO13` / `GPIO36` buttons** | Digital `PIN_ONE_KEY` / `PIN_MENU_KEY` | `GPIO13` = Power button (`>800 ms` hold after `5 s` lockout drives `GPIO15` LOW); `GPIO36` = **3-button analog resistor ladder** (`FV:10` windows: Pause `0..19`, Play `501..1199`, Load/Unload `1501..2199`). Do not map `GPIO36` as a digital `feed_hold_pin`. |
+| **`GPIO15` power latch** | First-boot risk (might drop if not driven HIGH) | Verified live on FluidNC `v4.0.3`: leaving `GPIO15` unconfigured (ESP32 reset weak pull-up) held `24 V` motor power cleanly for `>7 min` and across `$Bye` (`SW_CPU_RESET`). Optional `user_outputs: digital0_pin: gpio.15:low` can be enabled only if a different board revision drops power on button release. |
+| **`GPIO26` (`PIN_PAPER`) / Probe** | `INPUT_PULLUP`, `PAPER_TOUCH = 0` | `FV:10` sets `INPUT_PULLDOWN`, but scanning the entire `889 KB` IROM (`0x400d0018..0x401a9104`) finds **zero** `digitalRead(26)` / `analogRead(26)` calls (`SV` bit 3 reads `GPIO12` paper LED; `Pn:P` returns constant `0`). Reference `board.jpg` has 6 populated perimeter headers (`KEY` 12-pin, `Z` 15-pin FPC, `PWR` 6-pin, `X` 4-pin, `LIM` 3-pin, `Y` 4-pin) and no mat-sensor header. |
+
+See [`../machines/icraft-main-cut-g2-v10-fluidnc.yaml`](../machines/icraft-main-cut-g2-v10-fluidnc.yaml) for the live-verified FluidNC `v4.0.3` config targeting this revision.
 
 ---
 

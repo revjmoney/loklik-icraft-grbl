@@ -1,0 +1,122 @@
+# FluidNC v4.0.3 - LOKLiK iCraft (CMB01 / MAIN-CUT-G2 V1.0 / LOKLIK_CRAFTER_2)
+# Live 24 V verified on FluidNC v4.0.3-esp32 (unopened MAIN-CUT-G2 V1.0, stock FV:10).
+#
+# Key deltas vs. 2023 LOKLIK_CRAFTER_1 (SJMachine.h / icraft-bareboard-nohoming.yaml):
+#   - Drivers: standard_stepper: (stock board runs 32 usteps standalone; reference MAIN-CUT-G2 V1.0
+#     board.jpg has DNP UART1 coupling pads on GPIO16/17, R200 sense resistors, fixed VREF dividers,
+#     and HTSSOP-28 leads under heatsinks; stock 24 V boot logs "driver test failed" yet steps cleanly).
+#     NEVER route uart1 to GPIO21/22 on MAIN-CUT-G2 V1.0 (reclaimed for status LED and optical eye LED).
+#   - Scales (32 usteps, real physical mm):
+#       X = 318.570 steps/mm (+X gpio.18:low = RIGHT; 100 mm fwd/rev stock + 20 mm FluidNC verified)
+#       Y = 320.910 steps/mm (+Y gpio.4 = mat IN toward back; 100 mm fwd/rev stock + FluidNC verified)
+#       Z = 1607.450 steps/mm (+Z gpio.32:low = UP, -Z = DOWN; exact 10x compiled v01-v10 stock 160.745,
+#         i.e. 1 stock Z-unit = 0.10 mm, nominal 4.0 mm/rev leadscrew @ 32 usteps; verified live on
+#         FluidNC: -10 @ 800 moved 5 mm, -20 @ 800 moved 10 mm; 0.46% from 1600.000).
+#   - Limit switches & homing ($HZ, $HX, and combined $H verified live on 24 V):
+#       X = GPIO25 active-HIGH with internal pull-up (gpio.25:pu; clear -> Pn:X -> +3 mm clear)
+#       Z = GPIO39 active-LOW (gpio.39:low, input-only), LOWER-ZONE optical flag active across the
+#           entire cutting zone and clear above it (clear -> Pn:Z -> clear verified).
+#           CRITICAL: Keep Z hard_limits: false AND soft_limits: false permanently under this frame!
+#           (hard_limits alarms on every plunge; soft_limits places Axis Z at 0..24 ABOVE the flag.)
+#           Always ensure Z is clear (no Pn:Z in '?') before running $HZ or $H.
+#   - Power latch (GPIO15): held 24 V cleanly across >7 min idle and $Bye SW_CPU_RESET with GPIO15
+#     unconfigured (ESP32 reset weak pull-up). Optional user_outputs kept commented below.
+#   - Front panel: GPIO13 is Power (not Cycle Start); GPIO36 is a 3-button analog resistor ladder
+#     (Pause / Play / Load-Unload) and must NOT be mapped as a digital feed_hold_pin.
+#   - KilKol Knife note: upstream presets were dialed on Z=90 @ 16 usteps (0.400" = ~1.14 mm real lift,
+#     chrome -0.080" = ~0.23 mm real plunge). On true-mm 1607.450, override --z-up (~0.055") and
+#     --z-down (start around -0.008") before cutting.
+#
+# FluidNC v4.0.3 YAML RULES: ASCII only; NO inline '#' comments after values.
+
+name: "LOKLiK iCraft (MAIN-CUT-G2 V1.0)"
+board: "ESP32"
+
+stepping:
+  engine: RMT
+  # Matches stock $1=250. Leadscrew held a pen holder at -5.0 mm for 10 s with zero sag,
+  # though manually pressing a tool holder into the clamp can backdrive Z when idle.
+  # If a heavier holder sags, set idle_ms: 255 and monitor temperature on all 3 shared-enable axes.
+  idle_ms: 250
+  pulse_us: 3
+  dir_delay_us: 0
+  disable_delay_us: 0
+
+# Optional 24 V power-latch output (GPIO15) and optical sensor illuminator (GPIO22).
+# Uncomment digital0_pin only if your board shuts off after releasing the Power button under FluidNC
+# (kept commented by default so M64 P0 is not exposed to job files).
+# user_outputs:
+#   digital0_pin: gpio.15:low
+#   digital1_pin: gpio.22
+
+kinematics:
+  Cartesian:
+
+axes:
+  shared_stepper_disable_pin: gpio.23
+
+  x:
+    steps_per_mm: 318.570
+    max_rate_mm_per_min: 6100.000
+    acceleration_mm_per_sec2: 1200.000
+    max_travel_mm: 330.000
+    soft_limits: false
+    homing:
+      cycle: 2
+      allow_single_axis: true
+      positive_direction: false
+      mpos_mm: 3.000
+      feed_mm_per_min: 500.000
+      seek_mm_per_min: 3000.000
+      settle_ms: 250
+    motor0:
+      limit_neg_pin: gpio.25:pu
+      hard_limits: false
+      pulloff_mm: 3.000
+      standard_stepper:
+        step_pin: gpio.19
+        direction_pin: gpio.18:low
+
+  y:
+    steps_per_mm: 320.910
+    max_rate_mm_per_min: 6100.000
+    acceleration_mm_per_sec2: 1200.000
+    max_travel_mm: 100000.000
+    soft_limits: false
+    motor0:
+      standard_stepper:
+        step_pin: gpio.2
+        direction_pin: gpio.4
+
+  z:
+    steps_per_mm: 1607.450
+    max_rate_mm_per_min: 600.000
+    acceleration_mm_per_sec2: 300.000
+    max_travel_mm: 24.000
+    # MUST stay false under this homing frame (Axis Z maps 0..24 ABOVE the flag, blocking -Z cuts).
+    soft_limits: false
+    # Z must start lifted clear (no Pn:Z in '?') before running $HZ or $H.
+    homing:
+      cycle: 1
+      allow_single_axis: true
+      positive_direction: false
+      mpos_mm: 0.000
+      feed_mm_per_min: 100.000
+      seek_mm_per_min: 300.000
+      settle_ms: 250
+    motor0:
+      limit_neg_pin: gpio.39:low
+      # MUST stay false: cutting takes place inside GPIO39's active lower zone.
+      hard_limits: false
+      # Matches stock $27=3.0 virtual units (0.30 mm real lift above the GPIO39 flag).
+      pulloff_mm: 0.300
+      standard_stepper:
+        step_pin: gpio.33
+        direction_pin: gpio.32:low
+
+start:
+  must_home: false
+  check_limits: false
+
+arc_tolerance_mm: 0.002
+junction_deviation_mm: 0.010
